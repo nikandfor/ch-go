@@ -1115,6 +1115,78 @@ func TestClient_Query(t *testing.T) {
 			require.True(t, data.RowIsNull(2))
 		})
 	})
+	t.Run("InsertDynamic", func(t *testing.T) {
+		t.Parallel()
+		conn := ConnOpt(t, Options{
+			Settings: []Setting{
+				{Key: "enable_dynamic_type", Value: "1"},
+			},
+		})
+		if v := conn.ServerInfo(); v.Major < 24 {
+			t.Skipf("Skipping (Dynamic is supported since 24.5, got %d.%d)", v.Major, v.Minor)
+		}
+
+		createTable := Query{
+			Body: "CREATE TABLE dynamic_test_table (id Int64, c Dynamic) ENGINE = MergeTree ORDER BY id",
+		}
+		require.NoError(t, conn.Do(ctx, createTable), "create table")
+
+		var (
+			ids    proto.ColInt64
+			ints   proto.ColInt64
+			strs   proto.ColStr
+			shared proto.ColSharedVariant
+		)
+		// Columns are sorted by type, SharedVariant is among them.
+		data := &proto.ColDynamic{
+			ColVariant: proto.ColVariant{
+				Elements: []proto.Column{&ints, &shared, &strs},
+			},
+		}
+		intDiscr, ok := data.ElementDiscriminator(proto.ColumnTypeInt64)
+		require.True(t, ok)
+		strDiscr, ok := data.ElementDiscriminator(proto.ColumnTypeString)
+		require.True(t, ok)
+
+		ids.Append(1)
+		data.AppendRowDiscriminator(intDiscr)
+		ints.Append(42)
+
+		ids.Append(2)
+		data.AppendRowDiscriminator(strDiscr)
+		strs.Append("foo")
+
+		ids.Append(3)
+		data.AppendNullRow()
+
+		insertQuery := Query{
+			Body: "INSERT INTO dynamic_test_table VALUES",
+			Input: []proto.InputColumn{
+				{Name: "id", Data: &ids},
+				{Name: "c", Data: data},
+			},
+		}
+		require.NoError(t, conn.Do(ctx, insertQuery), "insert")
+
+		t.Run("Read", func(t *testing.T) {
+			var (
+				ints proto.ColInt64
+				strs proto.ColStr
+			)
+			data := &proto.ColDynamic{Pool: []proto.Column{&ints, &strs}}
+			require.NoError(t, conn.Do(ctx, Query{
+				Body: "SELECT c FROM dynamic_test_table ORDER BY id",
+				Result: proto.Results{
+					{Name: "c", Data: data},
+				},
+			}))
+
+			require.Equal(t, 3, data.Rows())
+			require.Equal(t, int64(42), ints.Row(data.RowOffset(0)))
+			require.Equal(t, "foo", strs.Row(data.RowOffset(1)))
+			require.True(t, data.RowIsNull(2))
+		})
+	})
 }
 
 func TestClientCompression(t *testing.T) {

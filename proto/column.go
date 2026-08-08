@@ -301,6 +301,7 @@ const (
 	ColumnTypeJSON           ColumnType = "JSON"
 	ColumnTypeQBit           ColumnType = "QBit"
 	ColumnTypeVariant        ColumnType = "Variant"
+	ColumnTypeDynamic        ColumnType = "Dynamic"
 )
 
 // colWrap wraps Column with type t.

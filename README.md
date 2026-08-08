@@ -345,6 +345,7 @@ colV.Reset()
 * Point
 * Nothing, Interval
 * Variant(T1, T2, ..., Tn)
+* Dynamic
 
 ## Enums
 
@@ -496,6 +497,10 @@ func TestLocalNativeDump(t *testing.T) {
   - [ ] JSON
   - [x] Variant
   - [ ] Dynamic
+    - [x] V2 serialization
+    - [ ] SharedVariant
+    - [ ] Flattened serialization
+    - [ ] V3 serialization
   - [ ] SimpleAggregateFunction
   - [ ] AggregateFunction
   - [x] Nothing
