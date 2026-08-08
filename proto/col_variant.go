@@ -1,6 +1,8 @@
 package proto
 
 import (
+	"sort"
+
 	"github.com/go-faster/errors"
 )
 
@@ -62,6 +64,71 @@ func NewVariant(elements ...Column) *ColVariant {
 	return &ColVariant{
 		Elements: elements,
 	}
+}
+
+// AppendElement appends col to Elements and returns its discriminator.
+//
+// Elements must be appended sorted by Type() and unique, see ColVariant.
+func (c *ColVariant) AppendElement(col Column) uint8 {
+	c.Elements = append(c.Elements, col)
+	return uint8(len(c.Elements) - 1)
+}
+
+// VariantElement is typed access to a single variant of ColVariant.
+//
+// Discriminator is bound on construction, so it is not needed to append or
+// read a value.
+type VariantElement[T any] struct {
+	col ColumnOf[T]
+	v   *ColVariant
+	d   uint8
+}
+
+// NewVariantElement appends col to v as the next variant and returns typed
+// access to it.
+//
+// Elements must be appended sorted by Type() and unique, see ColVariant.
+func NewVariantElement[T any](v *ColVariant, col ColumnOf[T]) *VariantElement[T] {
+	return &VariantElement[T]{
+		col: col,
+		v:   v,
+		d:   v.AppendElement(col),
+	}
+}
+
+// Discriminator of the variant, an index in Elements of ColVariant.
+func (e VariantElement[T]) Discriminator() uint8 {
+	return e.d
+}
+
+// Row returns value at offset returned by ColVariant.Row.
+func (e VariantElement[T]) Row(offset int) T {
+	return e.col.Row(offset)
+}
+
+// Append appends value to the variant and its discriminator to ColVariant.
+func (e *VariantElement[T]) Append(value T) {
+	e.col.Append(value)
+	e.v.AppendRowDiscriminator(e.d)
+}
+
+// AppendArr appends values to the variant and their discriminators to
+// ColVariant.
+func (e *VariantElement[T]) AppendArr(values []T) {
+	for _, value := range values {
+		e.Append(value)
+	}
+}
+
+// SortByType sorts columns by Type() as ClickHouse does, so that their order
+// matches discriminators of Variant and Dynamic.
+//
+// Duplicate types are not allowed and are not reported here, see
+// ColVariant.Prepare.
+func SortByType(columns []Column) {
+	sort.Slice(columns, func(i, j int) bool {
+		return columns[i].Type() < columns[j].Type()
+	})
 }
 
 func (c ColVariant) Type() ColumnType {

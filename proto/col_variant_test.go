@@ -3,6 +3,7 @@ package proto
 import (
 	"bytes"
 	"io"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -89,6 +90,50 @@ func TestColVariant(t *testing.T) {
 	t.Run("NoShortRead", func(t *testing.T) {
 		dec, _, _ := newTestVariant()
 		requireNoShortRead(t, buf.Buf, colAware(dec, rows))
+	})
+}
+
+func TestVariantElement(t *testing.T) {
+	v := new(ColVariant)
+	ints := NewVariantElement[int64](v, new(ColInt64))
+	strs := NewVariantElement[string](v, new(ColStr))
+
+	require.Equal(t, ColumnType("Variant(Int64, String)"), v.Type())
+	require.Equal(t, uint8(0), ints.Discriminator())
+	require.Equal(t, uint8(1), strs.Discriminator())
+	require.NoError(t, v.Prepare())
+
+	ints.Append(42)
+	v.AppendNullRow()
+	strs.AppendArr([]string{"foo", "bar"})
+	ints.Append(100)
+
+	require.Equal(t, 5, v.Rows())
+	require.Equal(t, []uint8{0, VariantNullDiscriminator, 1, 1, 0}, []uint8(v.Discriminators))
+
+	for i, want := range []string{"42", "", "foo", "bar", "100"} {
+		d, off := v.Row(i)
+		switch d {
+		case VariantNullDiscriminator:
+			require.Empty(t, want, "[%d]", i)
+		case ints.Discriminator():
+			require.Equal(t, want, strconv.FormatInt(ints.Row(off), 10), "[%d]", i)
+		case strs.Discriminator():
+			require.Equal(t, want, strs.Row(off), "[%d]", i)
+		}
+	}
+
+	t.Run("AppendElement", func(t *testing.T) {
+		v := new(ColVariant)
+		require.Equal(t, uint8(0), v.AppendElement(new(ColInt64)))
+		require.Equal(t, uint8(1), v.AppendElement(new(ColStr)))
+		require.Equal(t, ColumnType("Variant(Int64, String)"), v.Type())
+	})
+	t.Run("NotSorted", func(t *testing.T) {
+		v := new(ColVariant)
+		NewVariantElement[string](v, new(ColStr))
+		NewVariantElement[int64](v, new(ColInt64))
+		require.ErrorContains(t, v.Prepare(), "must be sorted")
 	})
 }
 
