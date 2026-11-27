@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -59,6 +60,9 @@ func TestColAuto_Infer(t *testing.T) {
 		"Decimal256(4)",
 		"Array(Nullable(Int8))",
 		"Nullable(DateTime64(3))",
+		"Variant(Int64, String)",
+		"Variant(Array(Int8), DateTime('Europe/Berlin'), Enum8('a' = 1, 'b' = 2), LowCardinality(String), Map(String, String))",
+		"Array(Variant(Int64, String))",
 	} {
 		r := AutoResult("foo")
 		require.NoError(t, r.Data.(Inferable).Infer(columnType))
@@ -66,4 +70,26 @@ func TestColAuto_Infer(t *testing.T) {
 		r.Data.Reset()
 		require.Equal(t, 0, r.Data.Rows())
 	}
+}
+
+func TestColAuto_Variant(t *testing.T) {
+	var c ColAuto
+	require.NoError(t, c.Infer("Variant(Int64, String)"))
+
+	v, ok := c.Data.(*ColVariant)
+	require.True(t, ok, "%T", c.Data)
+	require.Len(t, v.Elements, 2)
+	require.IsType(t, new(ColInt64), v.Elements[0])
+	require.IsType(t, new(ColStr), v.Elements[1])
+
+	data := testVariantInt64Str()
+	r := NewReader(bytes.NewReader(encodeVariant(data)))
+	require.NoError(t, v.DecodeState(r))
+	require.NoError(t, v.DecodeColumn(r, data.Rows()))
+	requireVariantInt64Str(t, v)
+
+	t.Run("Error", func(t *testing.T) {
+		var c ColAuto
+		require.Error(t, c.Infer("Variant(Int64, NoSuchType)"))
+	})
 }
